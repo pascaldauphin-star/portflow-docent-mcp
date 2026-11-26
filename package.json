@@ -1,0 +1,22 @@
+{
+  "name": "portflow-docent-mcp",
+  "version": "0.1.0",
+  "description": "Unofficial read-only MCP server for teachers: review Portflow submissions and draft assessments offline",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "portflow-docent-mcp": "server.js",
+    "portflow-docent-token": "token.js"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "token": "node token.js",
+    "test": "node test/smoke.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.76"
+  }
+}
