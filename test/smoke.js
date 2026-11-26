@@ -60,6 +60,14 @@ const srv = http.createServer((req, res) => {
             submission_type: "basic_lti_launch",
             url: "https://portfolio.drieam.app/snapshots/555?portfolio_id=42",
           },
+          {
+            user_id: 3,
+            user: { name: "Chris Jansen" },
+            workflow_state: "submitted",
+            submitted_at: "2026-11-21T10:00:00Z",
+            submission_type: "basic_lti_launch",
+            url: "https://fontysict.instructure.com/courses/7/external_tools/retrieve?display=borderless&url=https%3A%2F%2Fportfolio.drieam.app%2Flti%2Flaunches%3Ffrozen_portfolio_id%3D42",
+          },
         ],
         { link: `<${base}/canvas/api/v1/courses/7/assignments/99/submissions?page=2>; rel="next"` }
       );
@@ -72,6 +80,7 @@ const srv = http.createServer((req, res) => {
   const p = u.pathname.slice("/api/v1".length);
   const routes = {
     "/users/current": { id: 1, name: "Pascal (docent)" },
+    "/frozen-portfolios/42": { id: 42, name: "Snapshot S3", frozen_at: "2026-11-21T10:00:00Z" },
     "/snapshots/555": { id: 555, portfolio_id: 42, collections: [{ id: 3, name: "Semester 3" }] },
     "/portfolios/42/sections": [{ id: 10, name: "S3" }],
     "/portfolios/42/collections": [{ id: 3, name: "Semester 3", section_id: 10, evidence_count: 1 }],
@@ -143,10 +152,19 @@ assert.equal(rub.rubric[0].criterion_id, "c1");
 assert.ok(rub.description_text.includes("portfolio"));
 
 const subs = await okCall("list_submissions", { course_id: 7, assignment_id: 99 });
-assert.equal(subs.length, 1, "unsubmitted (page 2) filtered out, pagination followed");
+assert.equal(subs.length, 2, "unsubmitted (page 2) filtered out, pagination followed");
 assert.deepEqual(subs[0].portflow_links, ["https://portfolio.drieam.app/snapshots/555?portfolio_id=42"]);
+assert.equal(subs[1].frozen_portfolio_id, "42", "frozen id found inside URL-encoded Canvas launch URL");
+assert.ok(subs[1].portflow_links[0].startsWith("https://portfolio.drieam.app/lti/launches"));
 const allSubs = await okCall("list_submissions", { course_id: 7, assignment_id: 99, only_submitted: false });
-assert.equal(allSubs.length, 2);
+assert.equal(allSubs.length, 3);
+
+const frozen = await okCall("get_submitted_portfolio", { frozen_portfolio_id: 42 });
+assert.equal(frozen.portfolio_id, "42");
+assert.equal(frozen.collections[0].id, 3);
+assert.equal(frozen.frozen_portfolio.name, "Snapshot S3");
+const res2 = await okCall("resolve_portflow_link", { url: subs[1].portflow_links[0] });
+assert.equal(res2.api_path, "/frozen-portfolios/42");
 
 const res = await okCall("resolve_portflow_link", { url: subs[0].portflow_links[0] });
 assert.equal(res.found, true);

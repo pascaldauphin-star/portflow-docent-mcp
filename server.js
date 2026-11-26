@@ -77,11 +77,27 @@ async function settle(entries) {
   return out;
 }
 
-const PORTFLOW_LINK = /https?:\/\/[^\s"'<>]*(?:drieam\.app|portflow\.app)[^\s"'<>]*/gi;
+const PORTFLOW_LINK = /https?:\/\/(?:[\w-]+\.)*(?:drieam|portflow)\.app(?:[\/?#][^\s"'<>]*)?/gi;
 export function portflowLinks(...texts) {
   const found = new Set();
-  for (const t of texts) if (typeof t === "string") for (const m of t.matchAll(PORTFLOW_LINK)) found.add(m[0].replace(/&amp;/g, "&"));
+  for (const t of texts) {
+    if (typeof t !== "string") continue;
+    let decoded = t;
+    try {
+      decoded = decodeURIComponent(t); // Canvas wraps tool URLs, e.g. ...retrieve?url=https%3A%2F%2Fportfolio.drieam.app...
+    } catch {}
+    for (const s of new Set([t, decoded])) for (const m of s.matchAll(PORTFLOW_LINK)) found.add(m[0].replace(/&amp;/g, "&"));
+  }
   return [...found];
+}
+
+// Pull a frozen-portfolio (submitted snapshot) id out of a URL, if one is visible.
+export function frozenPortfolioId(url) {
+  if (typeof url !== "string") return null;
+  const m =
+    url.match(/frozen[-_]portfolios?\/(\d+)/i) ||
+    url.match(/[?&](?:frozen_portfolio_id|frozen_portfolio|snapshot_id)=(\d+)/i);
+  return m ? m[1] : null;
 }
 
 const studentLabel = (user, userId) => (PSEUDONYMIZE ? `student-${userId}` : user?.name || `student-${userId}`);
@@ -220,7 +236,44 @@ server.registerTool(
         body: s.body,
         attachments: (s.attachments || []).map((f) => ({ id: f.id, filename: f.filename, size: f.size, content_type: f["content-type"] })),
         portflow_links: portflowLinks(s.url, s.body, ...(s.attachments || []).map((f) => f.url)),
+        frozen_portfolio_id: [s.url, s.body, ...portflowLinks(s.url, s.body)].map(frozenPortfolioId).find(Boolean) ?? null,
       }));
+  })
+);
+
+// — Portflow: submitted snapshots ("frozen portfolios") ————————————————————————
+// Verified in SpeedGrader (Nov 2026): the submission view loads /frozen-portfolios/{id} and then reads the
+// snapshot with the normal portfolio endpoints, using that same id as portfolio id.
+server.registerTool(
+  "get_submitted_portfolio",
+  {
+    description:
+      "Overview of a submitted portfolio snapshot (Portflow 'frozen portfolio'): its metadata plus sections and collections. " +
+      "The returned portfolio_id works with list_collections, get_collection, list_evidence, get_evidence and list_goals. " +
+      "Get the id from list_submissions → frozen_portfolio_id, from resolve_portflow_link, or from DevTools in SpeedGrader " +
+      "(request /api/v1/frozen-portfolios/<id>).",
+    inputSchema: { frozen_portfolio_id: id },
+    annotations: READ,
+  },
+  wrap(async ({ frozen_portfolio_id }) => {
+    const frozen = await pfGet(`/frozen-portfolios/${frozen_portfolio_id}`);
+    const pid = String(frozen?.portfolio_id ?? frozen?.portfolio?.id ?? frozen_portfolio_id);
+    const p = P(pid);
+    const parts = await settle([
+      ["sections", pfGetAll(`${p}/sections?page=1&per_page=50`)],
+      ["collections", pfGetAll(`${p}/collections?page=1`)],
+    ]);
+    const collections = Array.isArray(parts.collections)
+      ? parts.collections.map((c) => ({
+          id: c.id,
+          name: c.name,
+          subtitle: c.subtitle,
+          section_id: c.section_id,
+          evidence_count: c.evidence_count,
+          goals_count: c.goals_count,
+        }))
+      : parts.collections;
+    return { portfolio_id: pid, frozen_portfolio: frozen, sections: parts.sections, collections };
   })
 );
 
@@ -239,6 +292,8 @@ server.registerTool(
     const u = new URL(url);
     if (!/(drieam\.app|portflow\.app)$/.test(u.hostname)) throw new ToolError("Dit is geen Portflow-link.");
     const candidates = new Set();
+    const frozen = frozenPortfolioId(url);
+    if (frozen) candidates.add(`/frozen-portfolios/${frozen}`);
     const path = u.pathname.replace(/\/$/, "");
     if (path.startsWith("/api/v1/")) candidates.add(path.slice("/api/v1".length));
     else if (path && !path.startsWith("/lti")) candidates.add(path);
@@ -249,6 +304,7 @@ server.registerTool(
     }
     for (const [k, v] of u.searchParams) {
       if (/id$/i.test(k) && /^[\w-]+$/.test(v)) {
+        if (/^\d+$/.test(v)) candidates.add(`/frozen-portfolios/${v}`);
         if (/portfolio/i.test(k)) candidates.add(`/portfolios/${v}`);
         else for (const kind of ["snapshots", "portfolio-snapshots", "submissions"]) candidates.add(`/${kind}/${v}`);
       }

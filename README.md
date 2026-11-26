@@ -103,24 +103,25 @@ Claude doorloopt dan:
 
 1. `list_my_courses` → `list_assignments` → `get_assignment_rubric`
 2. `list_submissions` → per student een `student_label` en `portflow_links`
-3. `resolve_portflow_link` → probeert de ingeleverde snapshot of het portfolio op te halen
-4. `list_collections` / `get_collection` / `get_evidence` → de inhoud
+3. `get_submitted_portfolio` (met `frozen_portfolio_id`) of `resolve_portflow_link` → de ingeleverde snapshot
+4. `get_collection` / `get_evidence` → de inhoud
 5. `download_evidence_file` → bijlagen in `<map>/<opdracht>/<student>/bestanden/`
 6. `save_assessment_draft` → `<map>/<opdracht>/<student>/oordeel.md`
 
 Het oordeel is een **concept**. Jij leest het na, past het aan en zet het cijfer zelf in Canvas.
 
-### Let op: snapshots zijn nog niet in kaart gebracht
+### Ingeleverde snapshots ("frozen portfolios")
 
-De API-paden voor ingeleverde snapshots en voor portfolio's die met een docent zijn gedeeld zijn nog niet
-gedocumenteerd (de oorspronkelijke API-kaart is gemaakt vanuit een studentaccount). `resolve_portflow_link`
-probeert een paar waarschijnlijke paden en laat zien welke het geprobeerd heeft. Werkt dat niet, ga dan zo te werk:
+Een ingeleverd portfolio is in Portflow een **frozen portfolio**. In SpeedGrader haalt Portflow
+`/api/v1/frozen-portfolios/<id>` op en leest daarna met de gewone portfolio-endpoints, met datzelfde id.
+Zie `API-NOTES.md`.
 
-1. Open een ingeleverde snapshot zelf in Chrome met DevTools → Network, filter op `api/v1`.
-2. Noteer de paden van de requests, bijvoorbeeld `/api/v1/snapshots/…` of `/api/v1/portfolios/…/shares`.
-3. Laat Claude die opvragen met `portflow_get` (alleen-lezen, alleen paden onder `/api/v1`).
-
-Voeg werkende paden toe aan `resolve_portflow_link` of maak er een eigen tool van.
+- `get_submitted_portfolio` haalt het overzicht op en geeft een `portfolio_id` terug voor de andere tools.
+- Het id komt idealiter uit `list_submissions` → `frozen_portfolio_id`. Is dat leeg, open dan de inlevering in
+  SpeedGrader met DevTools (Network, filter `drieam`) en zoek de request `frozen-portfolios/<id>`.
+- **Token:** kopieer het Portflow-token bij voorkeur uit een request in SpeedGrader (bijvoorbeeld
+  `frozen-portfolios/<id>`), niet uit de gewone Portfolio-pagina. Het is nog niet getest of een gewoon token ook
+  bij de snapshots van studenten kan.
 
 ## Risico's en afspraken
 
